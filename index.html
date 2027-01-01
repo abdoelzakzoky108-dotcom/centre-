@@ -365,6 +365,7 @@ function form(id){
  if(!ready){toast('انتظر تحميل البيانات أولاً');return}
  open_(`<h2>${s?'✏️ تعديل بيانات':'➕ طالب جديد'}</h2><form id="sf">
  <label for="fn">اسم الطالب / الطالبة</label><input id="fn" required value="${esc(s?.name)}">
+ <label for="fcode">كود الطالب ${s?'':'(سيبه فاضي = تلقائي)'}</label><input id="fcode" value="${esc(s?.id)}" placeholder="الكود المطبوع على الكارت" autocomplete="off">
  <label for="fg">الصف</label><select id="fg">${Object.entries(G).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
  <div id="grpRow"><label for="fgr">المجموعة</label><select id="fgr" required><option value="">اختر المجموعة</option><option value="A">${GR.A}</option><option value="B">${GR.B}</option></select></div><div id="schRow"><label for="fsc">صف طالب البرايفت</label><select id="fsc"><option value="">غير محدد</option>${Object.entries(G).filter(([k])=>k!=='pv').map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
  <label for="fs">رقم الطالب / الطالبة</label><input id="fs" inputmode="tel" value="${esc(s?.studentPhone)}">
@@ -378,13 +379,24 @@ function form(id){
  $('sf').onsubmit=async e=>{e.preventDefault();
   const name=$('fn').value.trim(),g=$('fg').value,ff=$('ff').value.trim(),f=ff===''?-1:num(ff);
   if(!name||Number.isNaN(f)){toast('راجع الاسم والمبلغ');return}
+  const want=lat($('fcode').value).trim();
+  if(s&&!want){toast('⚠️ اكتب كود الطالب');return}
+  if(want&&want!==(s?.id)){
+   if(!/^[A-Za-z0-9-]{1,20}$/.test(want)){toast('⚠️ الكود أرقام أو حروف إنجليزي من غير مسافات، لحد 20');return}
+   if(S[want]){toast('⚠️ الكود ده بتاع الطالب '+S[want].name);return}
+   const o=byCard(want);if(o&&o.id!==id){toast('⚠️ الكود ده هو كارت الطالب '+o.name);return}}
   const data={name,grade:g,group:g==='pv'?'':$('fgr').value,school:g==='pv'?$('fsc').value:'',studentPhone:lat($('fs').value).trim(),parentPhone:lat($('fp').value).trim(),start:$('fm').value};
-  if(s){if(f!==(own??-1))data.fee={[nowM()]:f};close_();if(await up(s,data))toast('تم التعديل ✅')}
+  if(s){if(f!==(own??-1))data.fee={[nowM()]:f};
+   if(want===s.id){close_();if(await up(s,data))toast('تم التعديل ✅');return}
+   const doc=JSON.parse(JSON.stringify({...s,...data,fee:{...s.fee,...data.fee}}));delete doc.id;
+   close_();if(!await write('students/'+want,r=>r.set(doc)))return;
+   if(await write('students/'+s.id,r=>r.delete())){show(want);toast('تم تغيير الكود إلى '+want+' ✅')}
+   else toast('⚠️ الكود الجديد اتسجل بس القديم ما اتمسحش. امسحه من قائمة الطلاب')}
   else{if(!cfgReady){toast('انتظر تحميل البيانات');return}
    const base=(Object.keys(G).indexOf(g)+1)*1000;
    let n=Math.max(base,cfg.seq?.[g]||0,...all().map(x=>+x.id).filter(x=>x>base&&x<base+1000))+1;
-   while(byCard(String(n)))n++;
-   const code=String(n);cfg.seq={...cfg.seq,[g]:n};
+   while(S[n]||byCard(String(n)))n++;
+   const code=want||String(n);if(!want)cfg.seq={...cfg.seq,[g]:n};
    const doc={...data,att:{},pay:{}};if(f>=0)doc.fee={[data.start]:f};
    close_();saveCfg();S[code]={...doc,id:code};render();
    if(await write('students/'+code,r=>r.set(doc))){show(code);toast('تم التسجيل ✅ الكود '+code)}}
@@ -466,7 +478,7 @@ $('cardsBtn').onclick=()=>{if(grade==='all'){toast('اختار صف من فوق 
 $('backupBtn').onclick=async()=>{if(!ready||!cfgReady){toast('انتظر التحميل');return}if(await save(`نسخة-احتياطية-${today()}.json`,JSON.stringify({students:S,settings:cfg}))){cfg={...cfg,lastBackup:today()};render();saveCfg()}};
 $('restoreBtn').onclick=()=>$('restore').click();
 $('restore').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
- let d;try{d=JSON.parse(await f.text());const ok=Object.entries(d.students).every(([k,s])=>/^\d{4,6}$/.test(k)&&typeof s.name==='string'&&G[s.grade]&&/^\d{4}-\d{2}$/.test(s.start));if(!ok)throw 0}catch(_){toast('ملف غير صالح');return}
+ let d;try{d=JSON.parse(await f.text());const ok=Object.entries(d.students).every(([k,s])=>/^[A-Za-z0-9-]{1,20}$/.test(k)&&typeof s.name==='string'&&G[s.grade]&&/^\d{4}-\d{2}$/.test(s.start));if(!ok)throw 0}catch(_){toast('ملف غير صالح');return}
  confirm_(`استرجاع ${Object.keys(d.students).length} طالب؟ بيانات نفس الأكواد هتتستبدل.`,async()=>{let good=true;
   for(const[k,s]of Object.entries(d.students)){const{id,...doc}=s;good=await write('students/'+k,r=>r.set(doc))&&good}
   if(d.settings){good=await write('settings/main',r=>r.set(d.settings))&&good}toast(good?'تم الاسترجاع ✅':'لم يكتمل الاسترجاع')})};
